@@ -20,7 +20,3 @@ services:
         value: /var/data
       - key: DYNAMODB_ENDPOINT_URL
         value: http://127.0.0.1:8000
-      - key: DEMO_USERNAME
-        sync: false
-      - key: DEMO_PASSWORD
-        sync: false

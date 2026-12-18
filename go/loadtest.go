@@ -102,11 +102,6 @@ func validateLoadConfig(config loadConfig) error {
 
 func setLocalRequestHeaders(request *http.Request) {
 	request.Header.Set("Content-Type", "application/json")
-	username := os.Getenv("DEMO_USERNAME")
-	password := os.Getenv("DEMO_PASSWORD")
-	if username != "" && password != "" {
-		request.SetBasicAuth(username, password)
-	}
 	origin := os.Getenv("PUBLIC_ORIGIN")
 	if origin == "" {
 		if hostname := os.Getenv("RENDER_EXTERNAL_HOSTNAME"); hostname != "" {

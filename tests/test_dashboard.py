@@ -1,4 +1,3 @@
-import base64
 import json
 import re
 import sqlite3
@@ -224,7 +223,7 @@ class RenderEntrypointTests(unittest.TestCase):
         self.assertNotRegex(entrypoint, r"(?m)^\s*-host(?:\s|$)")
 
 
-class DashboardAuthenticationTests(unittest.TestCase):
+class DashboardPublicAccessTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server = dashboard.DashboardHTTPServer(
             (dashboard.HOST, 0), dashboard.DashboardHandler
@@ -242,40 +241,32 @@ class DashboardAuthenticationTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
 
-    @staticmethod
-    def _authorization(username: str, password: str) -> str:
-        encoded = base64.b64encode(f"{username}:{password}".encode()).decode()
-        return f"Basic {encoded}"
-
-    def test_production_requires_valid_basic_auth_but_allows_health_check(self) -> None:
-        environment = {
-            "APP_ENV": "production",
-            "DEMO_USERNAME": "reviewer",
-            "DEMO_PASSWORD": "test-password-long-enough",
-        }
+    def test_production_pages_and_status_api_are_available_without_login(self) -> None:
+        environment = {"APP_ENV": "production"}
         with patch.dict("os.environ", environment, clear=False):
-            with self.assertRaises(HTTPError) as unauthenticated:
-                urlopen(f"http://{dashboard.HOST}:{self.port}/")
-            self.assertEqual(unauthenticated.exception.code, 401)
-            self.assertIn("Basic", unauthenticated.exception.headers["WWW-Authenticate"])
-
-            request = Request(
-                f"http://{dashboard.HOST}:{self.port}/",
-                headers={"Authorization": self._authorization("reviewer", "test-password-long-enough")},
-            )
-            with urlopen(request) as response:
-                self.assertEqual(response.status, 200)
-
-            with urlopen(f"http://{dashboard.HOST}:{self.port}/healthz") as response:
-                self.assertEqual(json.loads(response.read()), {"status": "ok"})
+            with patch.dict("os.environ", {"RENDER_EXTERNAL_HOSTNAME": "demo.onrender.com"}):
+                with urlopen(
+                    Request(
+                        f"http://{dashboard.HOST}:{self.port}/",
+                        headers={"Host": "demo.onrender.com"},
+                    )
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                with urlopen(
+                    Request(
+                        f"http://{dashboard.HOST}:{self.port}/api/status",
+                        headers={"Host": "demo.onrender.com"},
+                    )
+                ) as response:
+                    self.assertEqual(response.status, 200)
+                with urlopen(f"http://{dashboard.HOST}:{self.port}/healthz") as response:
+                    self.assertEqual(json.loads(response.read()), {"status": "ok"})
 
     def test_render_host_and_origin_are_checked_for_public_mutations(self) -> None:
         environment = {
             "RENDER": "true",
             "APP_ENV": "production",
             "RENDER_EXTERNAL_HOSTNAME": "demo.onrender.com",
-            "DEMO_USERNAME": "reviewer",
-            "DEMO_PASSWORD": "test-password-long-enough",
         }
         with TemporaryDirectory() as temporary_directory, patch.dict(
             "os.environ", environment, clear=False
@@ -286,9 +277,9 @@ class DashboardAuthenticationTests(unittest.TestCase):
                 "title": "公開デモの確認",
                 "activity": "reservation",
                 "problem": "予約の動作を確認する",
-                "hypothesis": "認証と同一オリジン制限が機能する",
-                "conditions": "Render上の保護されたデモ",
-                "expected_result": "認証済み画面からのみ記録できる",
+                "hypothesis": "ログインなしでアクセスできる",
+                "conditions": "Render上の公開デモ",
+                "expected_result": "同一Originから操作できる",
             }
             request = Request(
                 f"http://{dashboard.HOST}:{self.port}/api/experiments",
@@ -296,7 +287,6 @@ class DashboardAuthenticationTests(unittest.TestCase):
                 headers={
                     "Host": "demo.onrender.com",
                     "Origin": "https://demo.onrender.com",
-                    "Authorization": self._authorization("reviewer", "test-password-long-enough"),
                     "Content-Type": "application/json",
                 },
                 method="POST",
@@ -304,22 +294,11 @@ class DashboardAuthenticationTests(unittest.TestCase):
             with urlopen(request) as response:
                 self.assertEqual(response.status, 201)
 
-            internal_request = Request(
-                f"http://{dashboard.HOST}:{self.port}/",
-                headers={
-                    "Host": f"127.0.0.1:{self.port}",
-                    "Authorization": self._authorization("reviewer", "test-password-long-enough"),
-                },
-            )
-            with urlopen(internal_request) as response:
-                self.assertEqual(response.status, 200)
-
             request_without_origin = Request(
                 f"http://{dashboard.HOST}:{self.port}/api/experiments",
                 data=json.dumps(payload).encode(),
                 headers={
                     "Host": "demo.onrender.com",
-                    "Authorization": self._authorization("reviewer", "test-password-long-enough"),
                     "Content-Type": "application/json",
                 },
                 method="POST",
@@ -328,18 +307,51 @@ class DashboardAuthenticationTests(unittest.TestCase):
                 urlopen(request_without_origin)
             self.assertEqual(denied.exception.code, 403)
 
-    def test_render_startup_requires_a_strong_demo_password(self) -> None:
+            untrusted_host = Request(
+                f"http://{dashboard.HOST}:{self.port}/",
+                headers={"Host": "attacker.example"},
+            )
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(untrusted_host)
+            self.assertEqual(denied.exception.code, 403)
+
+    def test_expensive_tests_are_disabled_for_public_demo(self) -> None:
+        environment = {
+            "RENDER": "true",
+            "APP_ENV": "production",
+            "RENDER_EXTERNAL_HOSTNAME": "demo.onrender.com",
+        }
+        with patch.dict("os.environ", environment, clear=False):
+            for route in (
+                "/api/actions/load-test",
+                "/api/actions/reservation-race",
+                "/api/reservation-race/00000000-0000-0000-0000-000000000001/attempt",
+            ):
+                request = Request(
+                    f"http://{dashboard.HOST}:{self.port}{route}",
+                    data=b"{}",
+                    headers={
+                        "Host": "demo.onrender.com",
+                        "Origin": "https://demo.onrender.com",
+                        "Content-Type": "application/json",
+                    },
+                    method="POST",
+                )
+                with self.subTest(route=route), self.assertRaises(HTTPError) as denied:
+                    urlopen(request)
+                self.assertEqual(denied.exception.code, 403)
+
+    def test_public_deployment_does_not_require_demo_credentials(self) -> None:
         with patch.dict(
             "os.environ",
-            {
-                "RENDER": "true",
-                "DEMO_USERNAME": "reviewer",
-                "DEMO_PASSWORD": "short",
-                "RENDER_EXTERNAL_HOSTNAME": "demo.onrender.com",
-            },
-            clear=False,
+            {"RENDER": "true", "RENDER_EXTERNAL_HOSTNAME": "demo.onrender.com"},
+            clear=True,
         ):
-            with self.assertRaisesRegex(RuntimeError, "16文字以上"):
+            dashboard._validate_runtime_configuration()
+
+    def test_public_deployment_still_requires_a_configured_hostname(self) -> None:
+        with patch.dict("os.environ", {"RENDER": "true"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "RENDER_EXTERNAL_HOSTNAME"):
                 dashboard._validate_runtime_configuration()
 
 

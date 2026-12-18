@@ -1,7 +1,5 @@
 import copy
-import base64
-import binascii
-import hmac
+
 import json
 import os
 import re
@@ -1623,10 +1621,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if route == "/healthz":
             self._send_json(200, {"status": "ok"})
             return
-        if not self._require_authentication():
-            return
-        if not self._is_local_host():
-            self._send_json(403, {"error": "このPCからのみ利用できます。"})
+        if not self._is_allowed_host():
+            self._send_json(403, {"error": "許可されていない接続先です。"})
             return
         parsed_url = urlparse(self.path)
         route = parsed_url.path
@@ -1802,10 +1798,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return int(values[0])
 
     def do_PUT(self) -> None:
-        if not self._require_authentication():
-            return
-        if not self._is_local_host():
-            self._send_json(403, {"error": "このPCからのみ操作できます。"})
+        if not self._is_allowed_host():
+            self._send_json(403, {"error": "許可されていない接続先です。"})
             return
         if not self._is_allowed_origin():
             self._send_json(403, {"error": "この画面からのみ操作できます。"})
@@ -1831,10 +1825,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"reservation": reservation})
 
     def do_DELETE(self) -> None:
-        if not self._require_authentication():
-            return
-        if not self._is_local_host():
-            self._send_json(403, {"error": "このPCからのみ操作できます。"})
+        if not self._is_allowed_host():
+            self._send_json(403, {"error": "許可されていない接続先です。"})
             return
         if not self._is_allowed_origin():
             self._send_json(403, {"error": "この画面からのみ操作できます。"})
@@ -1854,15 +1846,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"deleted": deleted})
 
     def do_POST(self) -> None:
-        if not self._require_authentication():
-            return
-        if not self._is_local_host():
-            self._send_json(403, {"error": "このPCからのみ操作できます。"})
+        if not self._is_allowed_host():
+            self._send_json(403, {"error": "許可されていない接続先です。"})
             return
         if not self._is_allowed_origin():
             self._send_json(403, {"error": "この画面からのみ操作できます。"})
             return
         route = urlparse(self.path).path
+        if _is_public_deployment() and (
+            route in ("/api/actions/load-test", "/api/actions/reservation-race")
+            or route.startswith("/api/reservation-race/")
+        ):
+            self._send_json(
+                403,
+                {"error": "負荷テストとGo予約競合テストは公開デモでは利用できません。ローカル環境でお試しください。"},
+            )
+            return
         if route == "/api/experiments":
             try:
                 experiment = _create_experiment(self._read_json(16_384))
@@ -2106,41 +2105,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             raise ValueError("入力サイズが正しくありません。")
         return json.loads(self.rfile.read(content_length))
 
-    def _require_authentication(self) -> bool:
-        username = os.environ.get("DEMO_USERNAME")
-        password = os.environ.get("DEMO_PASSWORD")
-        if not username and not password and not _authentication_required():
-            return True
-
-        authorization = self.headers.get("Authorization", "")
-        scheme, _, encoded = authorization.partition(" ")
-        if scheme.lower() == "basic" and encoded:
-            try:
-                decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
-            except (binascii.Error, UnicodeDecodeError):
-                decoded = ""
-            supplied_username, separator, supplied_password = decoded.partition(":")
-            if (
-                separator
-                and username
-                and password
-                and hmac.compare_digest(
-                    supplied_username.encode("utf-8"), username.encode("utf-8")
-                )
-                and hmac.compare_digest(
-                    supplied_password.encode("utf-8"), password.encode("utf-8")
-                )
-            ):
-                return True
-
-        self._send_json(
-            401,
-            {"error": "デモのユーザー名とパスワードを入力してください。"},
-            {"WWW-Authenticate": 'Basic realm="DynamoDB Local Lab", charset="UTF-8"'},
-        )
-        return False
-
-    def _is_local_host(self) -> bool:
+    def _is_allowed_host(self) -> bool:
         request_host = self.headers.get("Host", "").lower()
         configured_hosts = set()
         render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
@@ -2161,7 +2126,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _is_allowed_origin(self) -> bool:
         origin = self.headers.get("Origin")
         if origin is None:
-            return not _authentication_required()
+            return not _is_public_deployment()
 
         allowed_origins = set()
         render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
@@ -2201,7 +2166,7 @@ def main() -> None:
     url = f"http://{HOST}:{PORT}"
     print(f"移行進捗画面を起動しました: {url}")
     print("終了するにはこの画面で Ctrl+C を押してください。")
-    if not _authentication_required():
+    if not _is_public_deployment():
         webbrowser.open(url)
     try:
         server.serve_forever()
@@ -2211,24 +2176,14 @@ def main() -> None:
         server.server_close()
 
 
-def _authentication_required() -> bool:
+def _is_public_deployment() -> bool:
     return os.environ.get("APP_ENV", "").lower() == "production" or (
         os.environ.get("RENDER", "").lower() == "true"
     )
 
 
 def _validate_runtime_configuration() -> None:
-    username = os.environ.get("DEMO_USERNAME")
-    password = os.environ.get("DEMO_PASSWORD")
-    if bool(username) != bool(password):
-        raise RuntimeError("DEMO_USERNAME と DEMO_PASSWORD の両方を設定してください。")
-    if _authentication_required() and not username:
-        raise RuntimeError(
-            "外部公開には DEMO_USERNAME と DEMO_PASSWORD の設定が必要です。"
-        )
-    if _authentication_required() and len(password or "") < 16:
-        raise RuntimeError("DEMO_PASSWORD は16文字以上にしてください。")
-    if _authentication_required() and not os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
+    if _is_public_deployment() and not os.environ.get("RENDER_EXTERNAL_HOSTNAME"):
         raise RuntimeError("外部公開には RENDER_EXTERNAL_HOSTNAME が必要です。")
 
 

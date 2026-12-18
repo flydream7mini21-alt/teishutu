@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,9 +11,7 @@ import (
 	"testing"
 )
 
-func TestSetLocalRequestHeadersAddsConfiguredDemoCredentialsAndOrigin(t *testing.T) {
-	t.Setenv("DEMO_USERNAME", "reviewer")
-	t.Setenv("DEMO_PASSWORD", "long-test-password")
+func TestSetLocalRequestHeadersAddsConfiguredOrigin(t *testing.T) {
 	t.Setenv("RENDER_EXTERNAL_HOSTNAME", "demo.onrender.com")
 	t.Setenv("PUBLIC_ORIGIN", "")
 
@@ -24,10 +21,6 @@ func TestSetLocalRequestHeadersAddsConfiguredDemoCredentialsAndOrigin(t *testing
 	}
 	setLocalRequestHeaders(request)
 
-	wantAuthorization := "Basic " + base64.StdEncoding.EncodeToString([]byte("reviewer:long-test-password"))
-	if request.Header.Get("Authorization") != wantAuthorization {
-		t.Fatalf("unexpected Authorization header: %q", request.Header.Get("Authorization"))
-	}
 	if request.Header.Get("Origin") != "https://demo.onrender.com" {
 		t.Fatalf("unexpected Origin header: %q", request.Header.Get("Origin"))
 	}
