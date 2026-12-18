@@ -30,9 +30,9 @@ Render用のDocker構成では、Web画面とDynamoDB Localを同一サービス
 3. Blueprint作成時に追加のユーザー名・パスワード設定は不要です。
 4. デプロイ完了後、Renderが表示するHTTPS URLを開くとそのまま利用できます。
 
-高負荷のGo負荷テストとGo予約競合テストは、公開デモでは停止しています。ローカル環境で実行してください。RenderのBlueprintは1 CPU・2 GBのWebサービスと `/var/data` の永続ディスクを指定するため、Render側の利用料金が発生します。Freeプランだけでこの永続化構成を運用する想定ではありません。ディスク付きサービスは単一インスタンスで使用し、水平スケールしないでください。`/var/data` には予約・顧客のサンプルデータや検証記録が保存されます。
+高負荷のGo負荷テストとGo予約競合テストは、公開デモでは停止しています。ローカル環境で実行してください。BlueprintはRenderのFree Web Serviceを使い、永続ディスクは割り当てません。サービスが停止・再起動・再デプロイされた場合、`/tmp/data` に保存した予約・顧客・商品・検証ノートなどのデータは失われる可能性があります。また、無料サービスは一定時間アクセスがないとスリープし、次のアクセス時に起動待ちが発生することがあります。料金・無料枠の条件はRenderの最新情報を確認してください。
 
-この構成はDynamoDB LocalをRender上で動かすデモです。データは永続ディスクに保存しますが、AWS DynamoDB、可用性の高い本番DB、バックアップ付き運用の代わりにはなりません。公開後もデモ用途に限定し、不要になったサービスとディスクはRenderから削除してください。Blueprintは用意済みですが、GitHubへのpush、Renderへの接続・デプロイ、実URLでの稼働はこのREADMEだけでは実行されません。
+この構成はDynamoDB LocalをRender上で動かす無料枠向けのデモです。データ永続化、AWS DynamoDB、高可用性、本番用バックアップは提供しません。公開後もデモ用途に限定し、個人情報や重要なデータは入れないでください。Blueprintは用意済みですが、GitHubへのpush、Renderへの接続・デプロイ、実URLでの稼働はこのREADMEだけでは実行されません。
 
 ## 提出向け説明
 
@@ -72,7 +72,7 @@ DynamoDB Localへ一括登録
 
 予約と移行はローカルのDynamoDB Localにだけ接続し、AWSクラウドには接続しません。Go競合テストは本物の予約枠を使わない隔離用パーティションで条件付き書き込みを競わせます。これはこのPCのローカル検証結果であり、AWS本番環境の性能値を示すものではありません。
 
-ローカル起動では `http://127.0.0.1:8765` を使い、ログインはありません。外部の閲覧者と動作を共有する場合は、上記のパスワード保護されたRenderデモ構成を使い、ローカルの未認証サーバーをトンネル経由で公開しないでください。
+ローカル起動では `http://127.0.0.1:8765` を使い、ログインはありません。Renderの公開デモもログイン不要で、誰でもデータを閲覧・変更できます。ローカルの未認証サーバーをトンネル経由で公開しないでください。
 
 ## 必要なもの
 
@@ -97,7 +97,7 @@ DynamoDB Localへ一括登録
 | `scripts\start-dynamodb-local.ps1` | DynamoDB Localをダウンロード（初回のみ）して起動 |
 | `scripts\start-local-demo.ps1` | DynamoDB Localとダッシュボードをまとめて起動し、終了時にこのスクリプトが起動したサービスだけ停止 |
 | `scripts\render-entrypoint.sh` | Renderコンテナ内でDynamoDB Localをループバック起動し、ダッシュボードを実行 |
-| `Dockerfile` / `.dockerignore` / `render.yaml` | Render向けイメージ、デプロイBlueprint、永続ディスクと認証環境変数の定義 |
+| `Dockerfile` / `.dockerignore` / `render.yaml` | Render向けイメージ、Free Web ServiceのデプロイBlueprint、環境変数の定義 |
 | `scripts\setup-python.ps1` | `.venv`を作成し、必要なPythonパッケージをインストール |
 | `.vscode\tasks.json` | VS Codeから実行するタスクの定義 |
 | `data\source.sqlite` | サンプルの移行元SQLiteデータベース |
