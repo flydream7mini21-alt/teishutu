@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DynamoDB ダッシュボード | 接続状況</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body data-page="connections">
+  <nav class="section-nav" aria-label="機能別ナビゲーション">
+    <a href="/index.html" data-page="home">ホーム</a>
+    <a href="/reservations.html" data-page="reservations">予約管理</a>
+    <a href="/migration.html" data-page="migration">顧客データ移行</a>
+    <a href="/experiments.html" data-page="experiments">検証ノート</a>
+    <a href="/connections.html" data-page="connections" aria-current="page">接続状況</a>
+  </nav>
+  <p class="portfolio-summary">二重予約や移行時の不安を減らすため、予約状況の可視化・条件付き書き込み・移行前後の照合を試せるローカルラボです。</p>
+  <div id="load-test-running" class="running-banner" role="status" aria-live="polite" hidden>
+    <strong>負荷テスト実行中</strong>
+    <span id="load-test-running-detail">開始しています…</span>
+  </div>
+  <main>
+    <p id="error" class="error global-error" role="alert" hidden></p>
+    <div id="page-connections" class="page-view">
+      <section class="card" aria-labelledby="connections-title">
+        <h2 id="connections-title">接続状況</h2>
+        <p>このPCで使うDynamoDB Local、SQLiteサンプル、Goと、移行・検証処理の状態を確認できます。状態は約1秒ごとに自動更新されます。</p>
+        <div class="services" role="status" aria-live="polite">
+          <span id="local-status" class="badge"><span class="dot"></span><span>確認中…</span></span>
+          <span id="source-status" class="badge"><span class="dot"></span><span>SQLiteデータ確認中…</span></span>
+          <span id="go-status" class="badge"><span class="dot"></span><span>Go確認中…</span></span>
+          <span id="run-status" class="badge">処理: 待機中</span>
+        </div>
+      </section>
+      <section class="card">
+        <h3>状態の見方</h3>
+        <ul class="connection-details">
+          <li><strong>DynamoDB Local:</strong> ローカルデータベースへの接続状態です。AWSクラウドには接続しません。</li>
+          <li><strong>SQLiteサンプル:</strong> 顧客データ移行で使うサンプル台帳の準備状態です。</li>
+          <li><strong>Go:</strong> 負荷テスト・予約競合テストで使うGoコマンドが利用可能かを示します。</li>
+          <li><strong>処理:</strong> データ移行や負荷テストなどの実行状態です。</li>
+        </ul>
+        <p class="hint">DynamoDB Localが「停止中」の場合は、VS Codeの「DynamoDB Local: Start」タスクを先に実行してください。</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

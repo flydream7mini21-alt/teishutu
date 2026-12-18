@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DynamoDB ダッシュボード | 顧客データ移行</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/experiment-navigation.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body data-page="migration">
+  <nav class="section-nav" aria-label="機能別ナビゲーション">
+    <a href="/index.html" data-page="home">ホーム</a>
+    <a href="/reservations.html" data-page="reservations">予約管理</a>
+    <a href="/migration.html" data-page="migration" aria-current="page">顧客データ移行</a>
+    <a href="/experiments.html" data-page="experiments">検証ノート</a>
+    <a href="/connections.html" data-page="connections">接続状況</a>
+  </nav>
+  <p class="portfolio-summary">二重予約や移行時の不安を減らすため、予約状況の可視化・条件付き書き込み・移行前後の照合を試せるローカルラボです。</p>
+  <div id="load-test-running" class="running-banner" role="status" aria-live="polite" hidden>
+    <strong>負荷テスト実行中</strong>
+    <span id="load-test-running-detail">開始しています…</span>
+  </div>
+  <main>
+    <p id="error" class="error global-error" role="alert" hidden></p>
+    <div id="page-migration" class="page-view">
+    <section id="migration" class="card">
+      <h2>顧客データ移行パイプライン（SQLite → DynamoDB Local）</h2>
+      <p class="hint">既存の顧客レコードを確認し、移行先 <code>MigratedCustomers</code> に登録して照合します。</p>
+      <label for="migration-experiment">関連付ける検証ノート（任意）
+        <select id="migration-experiment">
+          <option value="">この実行をノートに関連付けない</option>
+        </select>
+      </label>
+      <p id="migration-experiment-empty" class="hint experiment-selector-empty" hidden>関連付けられるノートがありません。<a href="/experiments.html?source=migration&amp;selector=migration-experiment#experiment-form">検証ノートを作成できます</a>。</p>
+      <div class="actions">
+        <button id="seed" class="secondary" onclick="startAction('seed')">① サンプルデータを準備</button>
+        <button id="dry-run" onclick="startMigrationAction('dry-run')">② お試し確認（書き込みなし）</button>
+        <button id="migrate" class="run" onclick="startMigrationAction('migrate')">③ 本移行して結果を照合</button>
+      </div>
+      <p class="hint">おすすめの順番は ① → ② → ③ です。①はSQLiteサンプルがまだない場合だけ実行できます。既存データは上書きしません。②はDynamoDBに書き込まず、どの行が通るかを確認できます。③は、確認済みのデータをローカルDBに登録して照合します。</p>
+    </section>
+
+    <section class="card">
+      <h2>旧予約台帳を移行</h2>
+      <p class="hint">別のSQLite予約台帳を事前確認し、必須項目・時間の逆転・同じ設備と時間の重複を検出します。既存顧客データ移行の操作やテーブルは変更しません。</p>
+      <label for="reservation-migration-experiment">関連付ける検証ノート（任意）
+        <select id="reservation-migration-experiment">
+          <option value="">この実行をノートに関連付けない</option>
+        </select>
+      </label>
+      <p id="reservation-migration-experiment-empty" class="hint experiment-selector-empty" hidden>関連付けられるノートがありません。<a href="/experiments.html?source=migration&amp;selector=reservation-migration-experiment#experiment-form">検証ノートを作成できます</a>。</p>
+      <div class="actions">
+        <button id="reservation-seed" type="button" class="secondary">① 予約サンプル台帳を準備</button>
+        <button id="reservation-dry-run" type="button">② 予約データをお試し確認</button>
+        <button id="reservation-migrate" type="button" class="run">③ 予約を移行して照合</button>
+      </div>
+      <p class="hint">サンプル準備は既存ファイルを上書きしません。お試し確認は書き込みなしです。本移行では予約枠ごとの条件付き登録を行い、移行先との件数・内容を照合します。結果は <code>data\reservation-migration-report.json</code> に保存されます。</p>
+    </section>
+
+    <section id="migration-flow" class="card">
+      <h2>処理の流れ</h2>
+      <ol id="steps" class="steps"></ol>
+    </section>
+
+    <section id="migration-result" class="card">
+      <h2>今回の結果</h2>
+      <div id="summary" class="hint">処理を実行すると件数と照合結果がここに表示されます。</div>
+      <p class="hint">詳しい除外理由と結果は <code>data\migration-report.json</code> に保存されます。</p>
+    </section>
+
+    <section id="execution-log" class="card">
+      <h2>実行ログ</h2>
+      <pre id="logs">まだ実行していません。</pre>
+    </section>
+    </div>
+  </main>
+</body>
+</html>

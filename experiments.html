@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DynamoDB ダッシュボード | 検証ノート</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/experiment-navigation.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body data-page="experiments">
+  <nav class="section-nav" aria-label="機能別ナビゲーション">
+    <a href="/index.html" data-page="home">ホーム</a>
+    <a href="/reservations.html" data-page="reservations">予約管理</a>
+    <a href="/migration.html" data-page="migration">顧客データ移行</a>
+    <a href="/experiments.html" data-page="experiments" aria-current="page">検証ノート</a>
+    <a href="/connections.html" data-page="connections">接続状況</a>
+  </nav>
+  <p class="portfolio-summary">二重予約や移行時の不安を減らすため、予約状況の可視化・条件付き書き込み・移行前後の照合を試せるローカルラボです。</p>
+  <div id="load-test-running" class="running-banner" role="status" aria-live="polite" hidden>
+    <strong>負荷テスト実行中</strong>
+    <span id="load-test-running-detail">開始しています…</span>
+  </div>
+  <main>
+    <p id="error" class="error global-error" role="alert" hidden></p>
+    <div id="page-experiments" class="page-view">
+      <section class="card">
+        <h2>C. 検証ノート</h2>
+        <p>「何に困っていて、何を確かめるか」を実行前に書き、対象機能の画面で関連付けます。予約の記録・Go予約競合・予約台帳移行、商品登録API負荷テスト、顧客データ移行に利用できます。実行条件と結果は自動で追記され、最後に振り返りと次の一手を残せます。</p>
+        <p class="hint">ノートはこのPCの <code>data\experiments.json</code> に保存されます。外部共有やチーム同期は行いません。</p>
+      </section>
+      <section class="card">
+        <h2>1. 課題と仮説を記録</h2>
+        <form id="experiment-form">
+          <div class="form-grid">
+            <label for="experiment-title">検証タイトル
+              <input id="experiment-title" type="text" maxlength="120" required placeholder="例: 同時実行数を変えて登録速度を比較">
+            </label>
+            <label for="experiment-activity">使う機能
+              <select id="experiment-activity" required>
+                <option value="load-test">商品登録APIの負荷テスト</option>
+                <option value="migration">顧客データ移行（お試し確認・本移行）</option>
+                <option value="reservation">予約・Go予約競合・予約台帳移行</option>
+              </select>
+            </label>
+          </div>
+          <p id="experiment-create-context" class="hint" hidden></p>
+          <div class="form-grid">
+            <label for="experiment-problem">解決したい課題・困りごと
+              <textarea id="experiment-problem" maxlength="1000" required placeholder="どんな手間や迷いを解消したいですか？"></textarea>
+            </label>
+            <label for="experiment-hypothesis">仮説
+              <textarea id="experiment-hypothesis" maxlength="1000" required placeholder="何を変えると、どう改善すると考えていますか？"></textarea>
+            </label>
+            <label for="experiment-conditions">検証条件
+              <textarea id="experiment-conditions" maxlength="1000" required placeholder="目標RPS・同時実行数、または移行元と実行条件"></textarea>
+            </label>
+            <label for="experiment-expected">期待する結果・判断基準
+              <textarea id="experiment-expected" maxlength="1000" required placeholder="何が確認できれば仮説を支持できますか？"></textarea>
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="run">検証ノートを保存</button>
+            <span id="experiment-form-message" class="hint" role="status"></span>
+          </div>
+        </form>
+      </section>
+      <section class="card">
+        <h2>2. 実行・振り返り</h2>
+        <p id="experiment-list-message" class="hint" role="status">検証ノートを読み込み中…</p>
+        <div id="experiment-list"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DynamoDB ダッシュボード | 予約管理</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/experiment-navigation.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body data-page="reservations">
+  <nav class="section-nav" aria-label="機能別ナビゲーション">
+    <a href="/index.html" data-page="home">ホーム</a>
+    <a href="/reservations.html" data-page="reservations" aria-current="page">予約管理</a>
+    <a href="/migration.html" data-page="migration">顧客データ移行</a>
+    <a href="/experiments.html" data-page="experiments">検証ノート</a>
+    <a href="/connections.html" data-page="connections">接続状況</a>
+  </nav>
+  <p class="portfolio-summary">二重予約や移行時の不安を減らすため、予約状況の可視化・条件付き書き込み・移行前後の照合を試せるローカルラボです。</p>
+  <div id="load-test-running" class="running-banner" role="status" aria-live="polite" hidden>
+    <strong>負荷テスト実行中</strong>
+    <span id="load-test-running-detail">開始しています…</span>
+  </div>
+  <main>
+    <p id="error" class="error global-error" role="alert" hidden></p>
+    <div id="page-reservations" class="page-view">
+    <section id="reservation-booking" class="card">
+      <h2>予約する</h2>
+      <p class="hint">設備・日付・空き時間を選び、名前を入力するだけです。1枠は1時間、予約可能日は今日から30日以内です。</p>
+      <div class="form-grid">
+        <label for="reservation-resource">設備
+          <select id="reservation-resource">
+            <optgroup label="会議室">
+              <option value="room-a">会議室 A</option>
+              <option value="room-b">会議室 B</option>
+            </optgroup>
+            <optgroup label="社用車">
+              <option value="vehicle-1">社用車 1</option>
+            </optgroup>
+            <optgroup label="備品">
+              <option value="projector-1">プロジェクター 1</option>
+            </optgroup>
+            <optgroup label="面談枠">
+              <option value="interview-1">面談枠 1</option>
+            </optgroup>
+          </select>
+        </label>
+        <label for="reservation-date">日付
+          <input id="reservation-date" type="date" required>
+        </label>
+        <label for="reservation-name">予約する人の名前
+          <input id="reservation-name" type="text" maxlength="80" required placeholder="例: 佐藤">
+        </label>
+      </div>
+      <label for="reservation-booking-experiment">この予約を検証ノートに記録（任意）
+        <select id="reservation-booking-experiment">
+          <option value="">この予約をノートに関連付けない</option>
+        </select>
+      </label>
+      <p id="reservation-booking-experiment-empty" class="hint experiment-selector-empty" hidden>関連付けられるノートがありません。<a href="/experiments.html?source=reservations&amp;selector=reservation-booking-experiment#experiment-form">検証ノートを作成できます</a>。</p>
+      <h3>空いている時間</h3>
+      <div class="reservation-legend" aria-label="予約枠の表示凡例">
+        <span><i class="legend-swatch available" aria-hidden="true"></i>空き：選択できます</span>
+        <span><i class="legend-swatch booked" aria-hidden="true"></i>予約済み：グレーで選択できません</span>
+        <span><i class="legend-swatch warning" aria-hidden="true"></i>！：予約時間の重なりを確認してください</span>
+      </div>
+      <div id="reservation-slots" class="reservation-slots" aria-live="polite"></div>
+      <p id="reservation-message" class="hint" role="status">設備と日付を確認しています…</p>
+      <div class="actions">
+        <button id="reservation-submit" type="button" class="run" disabled>この時間を予約</button>
+      </div>
+      <div class="analysis-note">
+        <strong>二重予約を防ぐ仕組み:</strong> 予約直前にDynamoDBの条件付き書き込みを行います。同じ設備・日時を同時に選んだ場合は、先に登録できた1件だけが成功し、ほかの方には空き枠を選び直す案内を表示します。
+      </div>
+    </section>
+
+    <section id="reservation-list" class="card">
+      <h2>予約一覧</h2>
+      <p class="hint">予約した内容を一覧で表示します。新しい順に並んでいます。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>設備</th>
+              <th>日付</th>
+              <th>時間</th>
+              <th>予約者</th>
+              <th>作成日時</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="reservation-list-body">
+            <tr><td colspan="6" class="hint">予約はまだありません。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <dialog id="reservation-edit-dialog">
+        <form id="reservation-edit-form" method="dialog">
+          <h3>予約を編集</h3>
+          <input id="reservation-edit-id" type="hidden">
+          <div class="form-grid">
+            <label for="reservation-edit-resource">設備
+              <select id="reservation-edit-resource" required>
+                <option value="room-a">会議室 A</option>
+                <option value="room-b">会議室 B</option>
+                <option value="vehicle-1">社用車 1</option>
+                <option value="projector-1">プロジェクター 1</option>
+                <option value="interview-1">面談枠 1</option>
+              </select>
+            </label>
+            <label for="reservation-edit-date">日付
+              <input id="reservation-edit-date" type="date" required>
+            </label>
+            <label for="reservation-edit-start">開始時間
+              <select id="reservation-edit-start" required></select>
+            </label>
+            <label for="reservation-edit-name">予約者名
+              <input id="reservation-edit-name" type="text" maxlength="80" required>
+            </label>
+          </div>
+          <p id="reservation-edit-message" class="hint" role="status"></p>
+          <div class="actions">
+            <button id="reservation-edit-save" type="submit" class="run">更新する</button>
+            <button id="reservation-edit-cancel" type="button" class="secondary">キャンセル</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+
+    <section id="reservation-race-test" class="card">
+      <h2>Goで同じ枠への同時アクセスを検証</h2>
+      <p class="hint">選択した設備・日時と同じ条件の「隔離されたテスト枠」にGoから同時リクエストを送ります。実際の予約は作成せず、テスト用データは終了後に削除します。</p>
+      <label for="reservation-experiment">関連付ける検証ノート（任意）
+        <select id="reservation-experiment">
+          <option value="">この実行をノートに関連付けない</option>
+        </select>
+      </label>
+      <p id="reservation-experiment-empty" class="hint experiment-selector-empty" hidden>関連付けられるノートがありません。<a href="/experiments.html?source=reservations&amp;selector=reservation-experiment#experiment-form">検証ノートを作成できます</a>。</p>
+      <p class="hint">まずは標準テスト（50件・50並行）をワンクリックで実行できます。結果では期待値と実測値を分けて表示します。</p>
+      <div class="form-grid">
+        <label for="race-attempts">同時に予約を試す人数（2〜500）
+          <input id="race-attempts" type="number" min="2" max="500" value="100">
+        </label>
+        <label for="race-concurrency">Goの同時実行数
+          <input id="race-concurrency" type="number" min="1" max="100" value="100">
+        </label>
+      </div>
+      <div class="actions">
+        <button id="race-quick-button" type="button" class="secondary" data-attempts="50" data-concurrency="50">標準テスト（50件・50並行）を実行</button>
+        <button id="race-button" type="button" class="run">入力した条件でテスト</button>
+      </div>
+      <div id="race-results" hidden>
+        <progress id="race-progress" max="100" value="0"></progress>
+        <div id="race-metrics" class="metrics"></div>
+        <p id="race-verdict" class="race-verdict" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>以前の商品登録API負荷テストと履歴を表示</summary>
+    <section id="products-load-test" class="card">
+      <h2>A. 商品登録・Go負荷テスト</h2>
+      <p class="hint">商品登録APIの検証用データです。顧客移行元のSQLiteデータとは無関係で、商品は <code>Products</code> テーブルに保存されます。入力するのは商品名と価格だけです。IDと登録日時（UTC）はシステムが自動で付けます。</p>
+      <form id="product-form">
+        <div class="form-grid">
+          <label for="product-name">商品名
+            <input id="product-name" name="product_name" type="text" maxlength="120" required placeholder="例: ノート">
+          </label>
+          <label for="product-price">価格（円・整数）
+            <input id="product-price" name="price_yen" type="number" min="0" max="1000000000" step="1" required placeholder="例: 300">
+          </label>
+        </div>
+        <div class="actions">
+          <button type="submit" class="secondary">商品を1件登録</button>
+        </div>
+      </form>
+
+      <h3>Goで負荷を試す</h3>
+      <label for="load-experiment">関連付ける検証ノート（任意）
+        <select id="load-experiment">
+          <option value="">この実行をノートに関連付けない</option>
+        </select>
+      </label>
+      <p id="load-experiment-empty" class="hint experiment-selector-empty" hidden>関連付けられるノートがありません。<a href="/experiments.html?source=reservations&amp;selector=load-experiment#experiment-form">検証ノートを作成できます</a>。</p>
+      <div class="form-grid">
+        <label for="load-target-rps">1秒間の目標リクエスト数（1〜10,000）
+          <input id="load-target-rps" type="number" min="1" max="10000" value="10000">
+        </label>
+        <label for="load-concurrency">同時実行数（1〜512）
+          <input id="load-concurrency" type="number" min="1" max="512" value="512">
+        </label>
+      </div>
+      <p id="request-total" class="hint">1秒分として10,000件を送信し、完了時間から実測RPSを判定します。</p>
+      <div class="actions">
+        <button id="load-button" type="button" class="run" onclick="startLoadTest()">10,000件/秒を目標にテスト</button>
+      </div>
+      <div id="load-results" hidden>
+        <h3>負荷テストの進み具合</h3>
+        <progress id="load-progress" max="100" value="0"></progress>
+        <div id="load-metrics" class="metrics"></div>
+      </div>
+      <p id="product-message" class="hint" role="status"></p>
+      <aside class="analysis-note">
+        <h3>負荷テスト結果の読み方</h3>
+        <p>実測成功RPSは、GoクライアントからこのPC上のPython商品APIを通じてDynamoDB Localへ登録できた件数を、実際の経過時間で割った値です。10,000は1秒分として送る件数の上限であり、達成を保証する性能値ではありません。</p>
+        <ul>
+          <li>目標未達だけでは、単一のボトルネックを特定できません。ローカルPCのCPU・ディスク、Python/API処理、DynamoDB Local、同時実行数などを含む一連の処理を測っています。</li>
+          <li>比較する場合は商品・目標件数をそろえて同時実行数を変え、成功率・平均/P95応答時間・実測RPSを履歴で見比べてください。</li>
+          <li>各リクエストはProductsに保存され、テスト後も自動削除されません。繰り返すほどローカルデータが増えます。</li>
+        </ul>
+      </aside>
+      <div class="table-wrap products-scroll">
+        <table>
+          <thead><tr><th>商品名</th><th>価格</th><th>登録日時（日本時間）</th><th>ID</th></tr></thead>
+          <tbody id="products"><tr><td colspan="4" class="hint">この画面で登録した商品はまだありません。</td></tr></tbody>
+        </table>
+      </div>
+      <p class="hint">商品一覧は最新20件を表示し、最初の約5件以降は一覧内をスクロールして確認できます。テスト全件の成功・失敗明細は下のレポートから確認できます。</p>
+      <p class="hint">1回のテストで最大10,000件を実際にDynamoDB Localへ登録します。テスト後も商品データは自動削除されません。同時実行数を減らすとPCへの負荷を抑えられます。10,000件/秒の達成はPC性能とローカルDBの処理能力に依存します。</p>
+    </section>
+
+    <section id="load-test-history" class="card">
+      <h2>負荷テスト履歴（新しい順）</h2>
+      <p id="history-caption" class="hint">履歴を読み込み中…</p>
+      <div id="history-storage" class="metrics"></div>
+      <p class="hint">DynamoDB Localの容量はDB本体と関連するWALファイルの合計です。合計容量は履歴Markdown・JSONインデックス・明細レポート・ローカルDBファイルの合計です。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>実施日時</th><th>判定</th><th>目標 / 実測成功RPS</th><th>成功 / 失敗</th><th>経過時間</th><th>平均 / P95</th><th>DB容量増減</th><th>明細</th></tr>
+          </thead>
+          <tbody id="load-history"><tr><td colspan="8" class="hint">履歴はまだありません。</td></tr></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="history-prev" type="button" class="secondary" disabled>新しい結果</button>
+        <span id="history-page" class="hint">0件</span>
+        <button id="history-next" type="button" class="secondary" disabled>古い結果</button>
+      </div>
+      <div id="detail-report-panel" hidden>
+        <h3>成功・失敗リクエストの詳細</h3>
+        <p id="detail-report-message" class="hint"></p>
+        <div class="actions">
+          <a id="download-detail-report" class="download-link" href="#" hidden>Markdown明細をダウンロード</a>
+        </div>
+        <pre id="detail-report-preview" class="report-preview" tabindex="0"></pre>
+      </div>
+    </section>
+    </details>
+    </div>
+  </main>
+</body>
+</html>
