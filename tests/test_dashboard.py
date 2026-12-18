@@ -213,6 +213,17 @@ class DashboardNavigationTests(unittest.TestCase):
             server_thread.join()
 
 
+class RenderEntrypointTests(unittest.TestCase):
+    def test_dynamodb_local_uses_supported_persistent_storage_options(self) -> None:
+        entrypoint = (dashboard.ROOT / "scripts" / "render-entrypoint.sh").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("-sharedDb", entrypoint)
+        self.assertIn('-dbPath "$APP_DATA_DIR"', entrypoint)
+        self.assertNotRegex(entrypoint, r"(?m)^\s*-host(?:\s|$)")
+
+
 class DashboardAuthenticationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server = dashboard.DashboardHTTPServer(

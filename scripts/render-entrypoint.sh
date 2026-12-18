@@ -7,7 +7,6 @@ java \
   -Djava.library.path=/opt/dynamodb-local/DynamoDBLocal_lib \
   -jar /opt/dynamodb-local/DynamoDBLocal.jar \
   -sharedDb \
-  -host 127.0.0.1 \
   -dbPath "$APP_DATA_DIR" &
 dynamodb_pid=$!
 dashboard_pid=
